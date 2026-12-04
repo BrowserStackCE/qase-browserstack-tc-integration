@@ -95,11 +95,11 @@ jobs:
           CASE_ID: ${{ inputs.test_case_id }}
         run: |
           mkdir -p generated
-          tc run "Read the Qase test case exported in cases/case.csv (title, description, preconditions and the numbered steps with their expected results). Generate exactly two files in the generated/ folder and nothing else:
+          tc "Read the Qase test case exported in cases/case.csv (title, description, preconditions and the numbered steps with their expected results). Generate exactly two files in the generated/ folder and nothing else:
           1. generated/pages/page-objects.js - a JavaScript file that ONLY exports page object(s) (CommonJS module.exports) for the pages involved: selectors as properties and one method per user action. It must contain no test logic, no assertions and no driver setup.
           2. generated/selenium-test.js - a Selenium WebDriver (selenium-webdriver, JavaScript) test script that implements every step and expected result from the case, uses the page object from ./pages/page-objects.js, and covers the preconditions in its setup.
           Verify selectors against the live page before writing them. Do not modify any other file." \
-            --yolo --json --max-time 20m --max-cost 5 \
+            --yolo --json --max-time 20m \
             --summary-file tc-summary.md
 
       - name: Verify both files exist
