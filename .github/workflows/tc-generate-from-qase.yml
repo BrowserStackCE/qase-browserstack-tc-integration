@@ -99,8 +99,7 @@ jobs:
           1. generated/pages/page-objects.js - a JavaScript file that ONLY exports page object(s) (CommonJS module.exports) for the pages involved: selectors as properties and one method per user action. It must contain no test logic, no assertions and no driver setup.
           2. generated/selenium-test.js - a Selenium WebDriver (selenium-webdriver, JavaScript) test script that implements every step and expected result from the case, uses the page object from ./pages/page-objects.js, and covers the preconditions in its setup.
           Verify selectors against the live page before writing them. Do not modify any other file." \
-            --yolo --json --max-time 20m \
-            --summary-file tc-summary.md
+            --yolo --json
 
       - name: Verify both files exist
         run: |
@@ -125,11 +124,3 @@ jobs:
           name: page-object
           path: generated/pages/page-objects.js
           if-no-files-found: error
-
-      - name: Upload tc summary
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: tc-summary
-          path: tc-summary.md
-          if-no-files-found: ignore
