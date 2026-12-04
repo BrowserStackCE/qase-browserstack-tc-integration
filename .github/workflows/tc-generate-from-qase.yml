@@ -107,10 +107,6 @@ jobs:
           test -s generated/pages/page-objects.js
           ls -R generated
 
-      - name: Publish summary
-        if: always()
-        run: cat tc-summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
-
       - name: Upload Selenium script
         uses: actions/upload-artifact@v4
         with:
