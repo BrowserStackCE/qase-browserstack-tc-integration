@@ -1,0 +1,135 @@
+name: tc-generate-from-qase
+
+# Manual run: enter a Qase test case ID, Test Companion CLI (tc) reads its
+# steps/preconditions and generates (1) a Selenium script and (2) a JS file
+# that only exports a page object. Both are uploaded as workflow artifacts.
+
+on:
+  workflow_dispatch:
+    inputs:
+      qase_project:
+        description: "Qase project code (e.g. DEMO)"
+        required: true
+        type: string
+      test_case_id:
+        description: "Qase test case ID (e.g. 1)"
+        required: true
+        type: string
+
+jobs:
+  pull-case:
+    name: 1. Pull test case from Qase
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Pull case to CSV
+        env:
+          QASE_API_TOKEN: ${{ secrets.QASE_API_TOKEN }}
+          QASE_PROJECT: ${{ inputs.qase_project }}
+          CASE_ID: ${{ inputs.test_case_id }}
+        run: |
+          mkdir -p cases
+          node pull-qase-cases.js --project "$QASE_PROJECT" --ids "$CASE_ID" --out cases/case.csv
+          cat cases/case.csv
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qase-case
+          path: cases/case.csv
+          if-no-files-found: error
+
+  generate:
+    name: 2. Generate Selenium script + page object with tc
+    needs: pull-case
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      BROWSERSTACK_USERNAME: ${{ secrets.BROWSERSTACK_USERNAME }}
+      BROWSERSTACK_ACCESS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
+      # Pin the CLI (set repo variables TC_PIN_VERSION and TC_SHA256 for the
+      # linux runner; see the CI pipelines docs). Leave TC_PIN_VERSION unset
+      # to install the latest release instead.
+      TC_PIN_VERSION: ${{ vars.TC_PIN_VERSION }}
+      TC_SHA256: ${{ vars.TC_SHA256 }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: qase-case
+          path: cases
+
+      - name: Configure Git identity
+        run: |
+          git config --global user.email "tc-ci@users.noreply.github.com"
+          git config --global user.name "tc-ci"
+
+      - name: Install tc
+        run: |
+          curl -fsSL -o /tmp/tc-install.sh https://test-companion.browserstack.com/cli/install.sh
+          if [ -n "$TC_PIN_VERSION" ]; then
+            TC_VERSION="$TC_PIN_VERSION" sh /tmp/tc-install.sh
+          else
+            sh /tmp/tc-install.sh
+            echo "TC_NO_AUTO_UPGRADE=1" >> "$GITHUB_ENV"
+          fi
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Sign in
+        timeout-minutes: 2
+        run: tc auth login
+
+      - name: Generate Selenium script and page object
+        env:
+          QASE_PROJECT: ${{ inputs.qase_project }}
+          CASE_ID: ${{ inputs.test_case_id }}
+        run: |
+          mkdir -p generated
+          tc run "Read the Qase test case exported in cases/case.csv (title, description, preconditions and the numbered steps with their expected results). Generate exactly two files in the generated/ folder and nothing else:
+          1. generated/pages/page-objects.js - a JavaScript file that ONLY exports page object(s) (CommonJS module.exports) for the pages involved: selectors as properties and one method per user action. It must contain no test logic, no assertions and no driver setup.
+          2. generated/selenium-test.js - a Selenium WebDriver (selenium-webdriver, JavaScript) test script that implements every step and expected result from the case, uses the page object from ./pages/page-objects.js, and covers the preconditions in its setup.
+          Verify selectors against the live page before writing them. Do not modify any other file." \
+            --yolo --json --max-time 20m --max-cost 5 \
+            --summary-file tc-summary.md
+
+      - name: Verify both files exist
+        run: |
+          test -s generated/selenium-test.js
+          test -s generated/pages/page-objects.js
+          ls -R generated
+
+      - name: Publish summary
+        if: always()
+        run: cat tc-summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+
+      - name: Upload Selenium script
+        uses: actions/upload-artifact@v4
+        with:
+          name: selenium-script
+          path: generated/selenium-test.js
+          if-no-files-found: error
+
+      - name: Upload page object
+        uses: actions/upload-artifact@v4
+        with:
+          name: page-object
+          path: generated/pages/page-objects.js
+          if-no-files-found: error
+
+      - name: Upload tc summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tc-summary
+          path: tc-summary.md
+          if-no-files-found: ignore
